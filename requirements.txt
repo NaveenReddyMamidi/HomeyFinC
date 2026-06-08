@@ -1,0 +1,8 @@
+streamlit
+pandas
+plotly
+scikit-learn
+psycopg2-binary
+python-dotenv
+twilio
+statsmodels
