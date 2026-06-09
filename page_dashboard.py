@@ -30,6 +30,211 @@ def style_plotly_chart(fig):
     )
     return fig
 
+def calculate_wealth_score(user_id, expenses, savings, bills, goals, user_loans, user_cards, user_ppf, user_ssy, user_fds, home_assets, budgets, total_assets, total_liabilities):
+    base_score = 300
+    details = []
+    today = date.today()
+
+    # 1. Emergency Fund (Max 150)
+    emergency_goals = [g for g in goals if "emergency" in g['goal_name'].lower()]
+    ef_points = 0
+    if emergency_goals:
+        best_progress = 0.0
+        for eg in emergency_goals:
+            target = float(eg['target_amount'])
+            current = float(eg['current_amount'])
+            progress = (current / target) if target > 0 else 0.0
+            if progress > best_progress:
+                best_progress = progress
+        if best_progress >= 0.8:
+            ef_points = 150
+            details.append(("🛡️ Emergency Fund Goal", "Progress >= 80% (+150 pts)"))
+        elif best_progress >= 0.5:
+            ef_points = 75
+            details.append(("🛡️ Emergency Fund Goal", "Progress 50% - 80% (+75 pts)"))
+        else:
+            details.append(("🛡️ Emergency Fund Goal", "Progress < 50% (+0 pts)"))
+    else:
+        # Fallback to general savings vs expenses
+        total_sav = sum(float(s['amount']) for s in savings)
+        avg_monthly_exp = 30000.0
+        if expenses:
+            dates = []
+            for e in expenses:
+                d = e['expense_date']
+                if isinstance(d, str):
+                    d = datetime.strptime(d, "%Y-%m-%d").date()
+                dates.append(d)
+            if dates:
+                span_days = max(1, (max(dates) - min(dates)).days)
+                span_months = max(1.0, span_days / 30.4375)
+                total_exp_all = sum(float(e['amount']) for e in expenses)
+                avg_monthly_exp = total_exp_all / span_months
+
+        if total_sav >= 3 * avg_monthly_exp:
+            ef_points = 150
+            details.append(("🛡️ Emergency Savings", "Savings >= 3x monthly expenses (+150 pts)"))
+        elif total_sav >= 1.5 * avg_monthly_exp:
+            ef_points = 75
+            details.append(("🛡️ Emergency Savings", "Savings >= 1.5x monthly expenses (+75 pts)"))
+        else:
+            details.append(("🛡️ Emergency Savings", "Savings < 1.5x monthly expenses (+0 pts)"))
+
+    # 2. Debt-to-Asset Ratio (Max 150)
+    debt_points = 0
+    if total_assets > 0:
+        ratio = total_liabilities / total_assets
+        if ratio < 0.10:
+            debt_points = 150
+            details.append(("📉 Debt-to-Asset Ratio", f"Low debt ratio: {ratio*100:.1f}% (+150 pts)"))
+        elif ratio <= 0.30:
+            debt_points = 100
+            details.append(("📉 Debt-to-Asset Ratio", f"Moderate debt ratio: {ratio*100:.1f}% (+100 pts)"))
+        elif ratio <= 0.50:
+            debt_points = 50
+            details.append(("📉 Debt-to-Asset Ratio", f"High debt ratio: {ratio*100:.1f}% (+50 pts)"))
+        else:
+            details.append(("📉 Debt-to-Asset Ratio", f"Critical debt ratio: {ratio*100:.1f}% (+0 pts)"))
+    else:
+        details.append(("📉 Debt-to-Asset Ratio", "No assets recorded (+0 pts)"))
+
+    # 3. Wants Budget Discipline (Max 150)
+    wants_points = 0
+    wants_cats = {"Dining Out", "Entertainment", "Shopping", "Travel", "Gifts", "Miscellaneous", "Wants", "Leisure"}
+    wants_limits = sum(float(b['monthly_limit']) for b in budgets if b['category'] in wants_cats)
+    
+    this_month_start = date(today.year, today.month, 1)
+    wants_spent = 0.0
+    total_spent_this_month = 0.0
+    for e in expenses:
+        e_date = e['expense_date']
+        if isinstance(e_date, str):
+            e_date = datetime.strptime(e_date, "%Y-%m-%d").date()
+        if e_date >= this_month_start:
+            total_spent_this_month += float(e['amount'])
+            if e['category'] in wants_cats:
+                wants_spent += float(e['amount'])
+
+    if wants_limits > 0:
+        if wants_spent <= wants_limits:
+            wants_points = 150
+            details.append(("🛍️ Wants Budget Discipline", "Wants spending within budget (+150 pts)"))
+        else:
+            details.append(("🛍️ Wants Budget Discipline", "Exceeded wants budget (+0 pts)"))
+    else:
+        if total_spent_this_month > 0:
+            pct = wants_spent / total_spent_this_month
+            if pct <= 0.30:
+                wants_points = 150
+                details.append(("🛍️ Wants Spending", f"Wants spending is {pct*100:.1f}% of total (<= 30%) (+150 pts)"))
+            else:
+                details.append(("🛍️ Wants Spending", f"Wants spending is {pct*100:.1f}% of total (> 30%) (+0 pts)"))
+        else:
+            wants_points = 150
+            details.append(("🛍️ Wants Spending", "No expenses recorded this month (+150 pts)"))
+
+    # 4. Overdue Bills (Max 150)
+    overdue_count = 0
+    for bill in bills:
+        due = bill['due_date']
+        if isinstance(due, str):
+            due = datetime.strptime(due, "%Y-%m-%d").date()
+        if bill['status'] == 'Pending' and due < today:
+            overdue_count += 1
+    
+    bill_points = max(0, 150 - overdue_count * 50)
+    if overdue_count == 0:
+        details.append(("📅 Overdue Bills", "No overdue bills (+150 pts)"))
+    else:
+        details.append(("📅 Overdue Bills", f"{overdue_count} overdue bill(s) (+{bill_points} pts)"))
+
+    # 5. Savings Rate (Max 150)
+    monthly_sav = sum(float(s['amount']) for s in savings if s['savings_date'] >= this_month_start)
+    monthly_exp = sum(float(e['amount']) for e in expenses if e['expense_date'] >= this_month_start)
+    total_flow = monthly_sav + monthly_exp
+    rate = (monthly_sav / total_flow * 100) if total_flow > 0 else 0.0
+    
+    sav_rate_points = 0
+    if rate >= 30.0:
+        sav_rate_points = 150
+        details.append(("💰 Monthly Savings Rate", f"High: {rate:.1f}% (>= 30%) (+150 pts)"))
+    elif rate >= 20.0:
+        sav_rate_points = 100
+        details.append(("💰 Monthly Savings Rate", f"Healthy: {rate:.1f}% (20%-30%) (+100 pts)"))
+    elif rate >= 10.0:
+        sav_rate_points = 50
+        details.append(("💰 Monthly Savings Rate", f"Moderate: {rate:.1f}% (10%-20%) (+50 pts)"))
+    else:
+        details.append(("💰 Monthly Savings Rate", f"Low: {rate:.1f}% (< 10%) (+0 pts)"))
+
+    # 6. Investment Diversification (Max 150)
+    div_count = 0
+    if user_ppf: div_count += 1
+    if user_ssy: div_count += 1
+    if user_fds: div_count += 1
+    if home_assets: div_count += 1
+    
+    div_points = 0
+    if div_count >= 2:
+        div_points = 150
+        details.append(("💎 Asset Diversification", f"{div_count} asset types held (+150 pts)"))
+    elif div_count == 1:
+        div_points = 75
+        details.append(("💎 Asset Diversification", "1 asset type held (+75 pts)"))
+    else:
+        details.append(("💎 Asset Diversification", "No assets held (+0 pts)"))
+
+    total_score = base_score + ef_points + debt_points + wants_points + bill_points + sav_rate_points + div_points
+    return total_score, details
+
+def draw_gauge_chart(score):
+    if score < 500:
+        color = "#EF4444"
+        category = "Struggling"
+    elif score < 650:
+        color = "#F59E0B"
+        category = "Stable"
+    elif score < 780:
+        color = "#10B981"
+        category = "Healthy"
+    else:
+        color = "#8B5CF6"
+        category = "Elite"
+        
+    fig = go.Figure(go.Indicator(
+        mode = "gauge+number",
+        value = score,
+        domain = {'x': [0, 1], 'y': [0, 1]},
+        title = {'text': f"Wealth Score: {category}", 'font': {'size': 18, 'color': '#F3F4F6'}},
+        gauge = {
+            'axis': {'range': [300, 900], 'tickwidth': 1, 'tickcolor': "#F3F4F6"},
+            'bar': {'color': color},
+            'bgcolor': "rgba(0,0,0,0)",
+            'borderwidth': 2,
+            'bordercolor': "rgba(255,255,255,0.1)",
+            'steps': [
+                {'range': [300, 500], 'color': 'rgba(239, 68, 68, 0.1)'},
+                {'range': [500, 650], 'color': 'rgba(245, 158, 11, 0.1)'},
+                {'range': [650, 780], 'color': 'rgba(16, 185, 129, 0.1)'},
+                {'range': [780, 900], 'color': 'rgba(139, 92, 246, 0.1)'}
+            ],
+            'threshold': {
+                'line': {'color': "white", 'width': 4},
+                'thickness': 0.75,
+                'value': score
+            }
+        }
+    ))
+    
+    fig.update_layout(
+        paper_bgcolor='rgba(0,0,0,0)',
+        plot_bgcolor='rgba(0,0,0,0)',
+        font={'color': "#F3F4F6", 'family': "Outfit, sans-serif"},
+        height=220,
+        margin=dict(l=20, r=20, t=40, b=20)
+    )
+    return fig
+
 def render_dashboard():
     st.title("📈 Financial Analytics Dashboard")
     st.markdown("---")
@@ -43,6 +248,14 @@ def render_dashboard():
         savings = db_manager.get_savings(user_id)
         bills = db_manager.get_bills(user_id)
         goals = db_manager.get_savings_goals(user_id)
+        user_loans = db_manager.get_loans(user_id)
+        user_cards = db_manager.get_credit_cards(user_id)
+        user_insurances = db_manager.get_insurances(user_id)
+        user_ppf = db_manager.get_ppf_accounts(user_id)
+        user_fds = db_manager.get_fixed_deposits(user_id)
+        user_ssy = db_manager.get_ssy_accounts(user_id)
+        home_assets = db_manager.get_home_assets(user_id)
+        budgets = db_manager.get_monthly_budgets(user_id)
     except Exception as e:
         st.error(f"Error fetching data: {e}")
         return
@@ -63,8 +276,103 @@ def render_dashboard():
             st.rerun()
         return
 
-    # Calculate metrics
+    # --- Actions & Alerts Notifications Center banner ---
     today = date.today()
+    overdue_bills = []
+    for bill in bills:
+        due = bill['due_date']
+        if isinstance(due, str):
+            due = datetime.strptime(due, "%Y-%m-%d").date()
+        if bill['status'] == 'Pending' and due < today:
+            overdue_days = (today - due).days
+            overdue_bills.append(f"⚠️ **{bill['bill_name']}** of **₹{float(bill['amount']):,.2f}** was due on {due} (Overdue by {overdue_days} days).")
+
+    maturing_investments = []
+    import calendar
+    for fd in user_fds:
+        opening = fd['opening_date']
+        if isinstance(opening, str):
+            opening = datetime.strptime(opening, "%Y-%m-%d").date()
+        
+        tenure_val = int(fd['tenure_months'])
+        month = opening.month - 1 + tenure_val
+        year = opening.year + month // 12
+        month = month % 12 + 1
+        day = min(opening.day, calendar.monthrange(year, month)[1])
+        maturity_date = date(year, month, day)
+        
+        days_remaining = (maturity_date - today).days
+        if 0 <= days_remaining <= 30:
+            maturing_investments.append(f"🏦 **{fd['bank_name']} ({fd['deposit_type']})** of **₹{float(fd['principal_amount']):,.2f}** matures in **{days_remaining} days** (on {maturity_date}).")
+        elif days_remaining < 0:
+            maturing_investments.append(f"🎉 **{fd['bank_name']} ({fd['deposit_type']})** has **MATURED** on {maturity_date}! Current Balance: ₹{float(fd['current_balance']):,.2f}.")
+
+    for p in user_ppf:
+        opening = p['opening_date']
+        if isinstance(opening, str):
+            opening = datetime.strptime(opening, "%Y-%m-%d").date()
+        years_elapsed = (today - opening).days / 365.25
+        years_remaining = 15.0 - years_elapsed
+        if years_remaining <= 0.5 and years_remaining > 0:
+            maturing_investments.append(f"💸 **PPF Account '{p['account_name']}'** matures in **{years_remaining*12:.1f} months** (15-year maturity).")
+        elif years_remaining <= 0:
+            maturing_investments.append(f"🎉 **PPF Account '{p['account_name']}'** has matured (15-year period completed).")
+
+    for s in user_ssy:
+        opening = s['opening_date']
+        if isinstance(opening, str):
+            opening = datetime.strptime(opening, "%Y-%m-%d").date()
+        years_elapsed = (today - opening).days / 365.25
+        years_remaining = 21.0 - years_elapsed
+        if years_remaining <= 0.5 and years_remaining > 0:
+            maturing_investments.append(f"👧 **SSY Account '{s['child_name']}'** matures in **{years_remaining*12:.1f} months** (21-year maturity).")
+        elif years_remaining <= 0:
+            maturing_investments.append(f"🎉 **SSY Account '{s['child_name']}'** has matured (21-year period completed).")
+
+    this_month_start = date(today.year, today.month, 1)
+    elapsed_days = max(1, today.day)
+    total_days_in_month = calendar.monthrange(today.year, today.month)[1]
+    
+    actual_spent = {}
+    for exp in expenses:
+        exp_date = exp['expense_date']
+        if isinstance(exp_date, str):
+            exp_date = datetime.strptime(exp_date, "%Y-%m-%d").date()
+        if exp_date >= this_month_start:
+            cat = exp['category']
+            actual_spent[cat] = actual_spent.get(cat, 0.0) + float(exp['amount'])
+            
+    budget_warnings = []
+    for b in budgets:
+        cat = b['category']
+        limit = float(b['monthly_limit'])
+        spent = actual_spent.get(cat, 0.0)
+        daily_rate = spent / elapsed_days
+        projected_spend = daily_rate * total_days_in_month
+        
+        if spent < limit and projected_spend > limit:
+            budget_warnings.append(f"📊 **{cat} Budget**: Projected to exceed limit of ₹{limit:,.2f} by **₹{projected_spend - limit:,.2f}** this month.")
+        elif spent >= limit:
+            budget_warnings.append(f"🚨 **{cat} Budget**: Already exceeded limit of ₹{limit:,.2f} by **₹{spent - limit:,.2f}**!")
+
+    active_alerts = overdue_bills + budget_warnings + maturing_investments
+    
+    if active_alerts:
+        st.markdown("""
+        <div style="background: rgba(239, 68, 68, 0.05); border: 1px solid rgba(239, 68, 68, 0.25); border-radius: 12px; padding: 20px; margin-bottom: 25px; box-shadow: 0 4px 15px rgba(239, 68, 68, 0.05);">
+            <h4 style="color: #EF4444; margin-top: 0px; font-weight: 700; margin-bottom: 12px; display: flex; align-items: center; gap: 8px;">
+                🔔 Actionable Alerts & Notifications Center
+            </h4>
+            <div style="font-size: 0.95rem; line-height: 1.6;">
+        """, unsafe_allow_html=True)
+        for alert in active_alerts:
+            st.markdown(f"<div style='margin-bottom: 8px; color: #F3F4F6;'>{alert}</div>", unsafe_allow_html=True)
+        st.markdown("""
+            </div>
+        </div>
+        """, unsafe_allow_html=True)
+
+    # Calculate metrics
     this_month_start = date(today.year, today.month, 1)
     
     # Filter expenses this month
@@ -75,27 +383,77 @@ def render_dashboard():
     monthly_savings = [float(s['amount']) for s in savings if s['savings_date'] >= this_month_start]
     total_monthly_savings = sum(monthly_savings)
 
-    # Total savings overall
+    # Total savings overall (Savings till Date)
     total_savings_overall = sum([float(s['amount']) for s in savings])
 
     # Savings Rate: Savings / (Savings + Expenses)
     total_flow = total_monthly_savings + total_monthly_expenses
     savings_rate = (total_monthly_savings / total_flow * 100) if total_flow > 0 else 0.0
 
-    # Pending Bills
-    pending_bills = [b for b in bills if b['status'] == 'Pending']
-    pending_bills_count = len(pending_bills)
-    pending_bills_amount = sum([float(b['amount']) for b in pending_bills])
+    # Calculate depreciated home assets value
+    total_assets_val = 0.0
+    for asset in home_assets:
+        price = float(asset['purchase_price'])
+        rate = float(asset['depreciation_rate'])
+        p_date = asset['purchase_date']
+        if isinstance(p_date, str):
+            p_date = datetime.strptime(p_date, "%Y-%m-%d").date()
+        days_elapsed = (date.today() - p_date).days
+        years_elapsed = max(0.0, days_elapsed / 365.25)
+        current_val = price * ((1.0 - rate / 100.0) ** years_elapsed)
+        total_assets_val += current_val
+
+    # Exclude PPF, SSY, FD/RD, and PF from the general savings ledger sum to avoid double counting
+    exclude_cats = ('Public Provident Fund (PPF)', 'Sukanya Samriddhi Yojana (SSY)', 'Fixed/Recurring Deposit', 'Provident Fund (PF)')
+    total_general_savings = sum(float(s['amount']) for s in savings if s['category'] not in exclude_cats)
+    total_pf = sum(float(s['amount']) for s in savings if s['category'] == 'Provident Fund (PF)')
+    total_ppf = sum(float(a['current_balance']) for a in user_ppf)
+    total_ssy = sum(float(a['current_balance']) for a in user_ssy)
+    total_fds = sum(float(fd['current_balance']) for fd in user_fds)
+
+    total_assets = total_general_savings + total_pf + total_ppf + total_ssy + total_fds + total_assets_val
+
+    total_loans_outstanding = sum([float(l['outstanding_amount']) for l in user_loans])
+    total_cc_outstanding = sum([float(c['outstanding_balance']) for c in user_cards])
+    total_liabilities = total_loans_outstanding + total_cc_outstanding
+    
+    net_worth = total_assets - total_liabilities
+
+    # Calculate wealth score
+    wealth_score, score_details = calculate_wealth_score(
+        user_id, expenses, savings, bills, goals, user_loans, user_cards,
+        user_ppf, user_ssy, user_fds, home_assets, budgets, total_assets, total_liabilities
+    )
+
+    # Render Wealth Score speedometer and details side-by-side
+    st.markdown('<div style="background: rgba(17, 24, 39, 0.4); border: 1px solid rgba(255, 255, 255, 0.05); border-radius: 16px; padding: 20px; margin-bottom: 25px; box-shadow: 0 8px 32px 0 rgba(0, 0, 0, 0.37);">', unsafe_allow_html=True)
+    g_col1, g_col2 = st.columns([1, 1.2])
+    with g_col1:
+        gauge_fig = draw_gauge_chart(wealth_score)
+        st.plotly_chart(gauge_fig, use_container_width=True, config={'displayModeBar': False})
+    with g_col2:
+        st.markdown('<h3 style="margin-top: 0px; font-weight: 700; color: #F3F4F6;">🛡️ Financial Health Score Breakdown</h3>', unsafe_allow_html=True)
+        st.markdown('<p style="font-size: 0.9rem; color: #9CA3AF; margin-bottom: 15px;">Your Wealth Score is a dynamic indicator calculated based on your budget discipline, assets, liabilities, emergency fund progress, and bills.</p>', unsafe_allow_html=True)
+        
+        # Display list of details
+        for label, desc in score_details:
+            st.markdown(f"""
+            <div style="display: flex; justify-content: space-between; align-items: center; border-bottom: 1px solid rgba(255,255,255,0.05); padding: 6px 0;">
+                <span style="font-weight: 600; color: #F3F4F6; font-size: 0.9rem;">{label}</span>
+                <span style="color: #D1D5DB; font-size: 0.85rem;">{desc}</span>
+            </div>
+            """, unsafe_allow_html=True)
+    st.markdown('</div>', unsafe_allow_html=True)
 
     # Display KPI Cards
-    col1, col2, col3, col4 = st.columns(4)
+    col1, col2, col3, col4, col5 = st.columns(5)
     
     with col1:
         st.markdown('<div class="metric-card">', unsafe_allow_html=True)
         st.metric(
             label="Expenses (This Month)", 
             value=f"₹{total_monthly_expenses:,.2f}",
-            delta="- This month"
+            delta="- Active tracking"
         )
         st.markdown('</div>', unsafe_allow_html=True)
         
@@ -104,7 +462,7 @@ def render_dashboard():
         st.metric(
             label="Savings (This Month)", 
             value=f"₹{total_monthly_savings:,.2f}",
-            delta="+ This month",
+            delta=f"Savings Rate: {savings_rate:.1f}%",
             delta_color="normal"
         )
         st.markdown('</div>', unsafe_allow_html=True)
@@ -112,22 +470,29 @@ def render_dashboard():
     with col3:
         st.markdown('<div class="metric-card">', unsafe_allow_html=True)
         st.metric(
-            label="Savings Rate (This Month)", 
-            value=f"{savings_rate:.1f}%",
-            delta="Target: >20%"
+            label="Savings till Date", 
+            value=f"₹{total_savings_overall:,.2f}",
+            delta="+ Accumulated"
         )
         st.markdown('</div>', unsafe_allow_html=True)
         
     with col4:
-        # Check if overdue exists
-        overdue_bills = [b for b in pending_bills if b['due_date'] < today]
-        overdue_tag = "🔴 Overdue!" if overdue_bills else "Upcoming Dues"
-        
         st.markdown('<div class="metric-card">', unsafe_allow_html=True)
         st.metric(
-            label=f"Pending Bills ({overdue_tag})", 
-            value=f"{pending_bills_count} bills",
-            delta=f"₹{pending_bills_amount:,.2f} total"
+            label="Net Worth", 
+            value=f"₹{net_worth:,.2f}",
+            delta=f"Assets: ₹{total_assets:,.0f} | Debt: ₹{total_liabilities:,.0f}",
+            delta_color="normal"
+        )
+        st.markdown('</div>', unsafe_allow_html=True)
+        
+    with col5:
+        st.markdown('<div class="metric-card">', unsafe_allow_html=True)
+        st.metric(
+            label="Outstanding Liabilities", 
+            value=f"₹{total_liabilities:,.2f}",
+            delta=f"Loans: ₹{total_loans_outstanding:,.0f} | CC: ₹{total_cc_outstanding:,.0f}",
+            delta_color="inverse"
         )
         st.markdown('</div>', unsafe_allow_html=True)
 
@@ -379,3 +744,158 @@ def render_dashboard():
             fig_anomaly_scatter.update_traces(marker=dict(size=10, opacity=0.8))
             fig_anomaly_scatter.update_layout(height=250, margin=dict(l=10, r=10, t=30, b=10))
             st.plotly_chart(style_plotly_chart(fig_anomaly_scatter), use_container_width=True)
+
+    # 4. Net Savings & Active Liabilities Summary
+    st.markdown("<br><hr>", unsafe_allow_html=True)
+    
+    # Check if we should render columns
+    if user_loans or user_cards or user_insurances or user_ppf or user_fds:
+        col_left, col_right = st.columns([2, 1])
+    else:
+        col_left = st.container()
+        col_right = None
+        
+    with col_left:
+        if not df_sav.empty:
+            st.subheader("📈 Net Savings Accumulated till Date")
+            st.markdown("Tracks the cumulative growth of your savings deposits timeline (including Provident Fund additions).")
+            
+            # Sort and cumulative sum
+            df_growth = df_sav.groupby('savings_date')['amount'].sum().reset_index().sort_values('savings_date')
+            df_growth['Cumulative Savings (₹)'] = df_growth['amount'].cumsum()
+            
+            fig_cum_growth = px.area(
+                df_growth, x='savings_date', y='Cumulative Savings (₹)',
+                labels={'savings_date': 'Date', 'Cumulative Savings (₹)': 'Total Accumulated Savings (₹)'},
+                color_discrete_sequence=['#10B981']
+            )
+            fig_cum_growth.update_layout(
+                height=300,
+                margin=dict(l=10, r=10, t=30, b=10),
+                hovermode="x unified"
+            )
+            st.plotly_chart(style_plotly_chart(fig_cum_growth), use_container_width=True)
+        else:
+            st.info("No savings history to plot.")
+            
+    if col_right is not None:
+        with col_right:
+            st.subheader("💼 Portfolio & Liabilities Details")
+            st.markdown("Summary of your current assets, loans, and card balances.")
+            
+            if user_loans:
+                st.markdown("<div style='font-size: 0.9rem; font-weight: bold; color: #9CA3AF; margin-bottom: 8px;'>Active Loan Accounts</div>", unsafe_allow_html=True)
+                for loan in user_loans:
+                    name = loan['loan_name']
+                    outstanding = float(loan['outstanding_amount'])
+                    rate = float(loan['interest_rate'])
+                    yrs_left = float(loan['years_left'])
+                    
+                    st.markdown(f"""
+                    <div style='background-color: #171E2E; padding: 15px; border-radius: 8px; border: 1px solid rgba(255,255,255,0.05); margin-bottom: 12px;'>
+                        <div style='font-weight: bold; color: #F3F4F6; font-size: 1rem; margin-bottom: 6px;'>🏠 {name}</div>
+                        <div style='display: flex; justify-content: space-between; font-size: 0.85rem; margin-bottom: 4px;'>
+                            <span style='color: #9CA3AF;'>Home Loan Left:</span>
+                            <strong style='color: #EF4444;'>₹{outstanding:,.2f}</strong>
+                        </div>
+                        <div style='display: flex; justify-content: space-between; font-size: 0.85rem; margin-bottom: 4px;'>
+                            <span style='color: #9CA3AF;'>Interest Rate:</span>
+                            <strong style='color: #F3F4F6;'>{rate:.2f}% p.a.</strong>
+                        </div>
+                        <div style='display: flex; justify-content: space-between; font-size: 0.85rem;'>
+                            <span style='color: #9CA3AF;'>Years Remaining:</span>
+                            <strong style='color: #F3F4F6;'>{yrs_left:.1f} Years</strong>
+                        </div>
+                    </div>
+                    """, unsafe_allow_html=True)
+                    
+            if user_cards:
+                st.markdown("<div style='font-size: 0.9rem; font-weight: bold; color: #9CA3AF; margin-bottom: 8px; margin-top: 15px;'>Active Credit Cards</div>", unsafe_allow_html=True)
+                for card in user_cards:
+                    name = card['card_name']
+                    outstanding = float(card['outstanding_balance'])
+                    limit = float(card['credit_limit'])
+                    
+                    st.markdown(f"""
+                    <div style='background-color: #171E2E; padding: 15px; border-radius: 8px; border: 1px solid rgba(255,255,255,0.05); margin-bottom: 12px;'>
+                        <div style='font-weight: bold; color: #F3F4F6; font-size: 1rem; margin-bottom: 6px;'>💳 {name}</div>
+                        <div style='display: flex; justify-content: space-between; font-size: 0.85rem; margin-bottom: 4px;'>
+                            <span style='color: #9CA3AF;'>Outstanding Balance:</span>
+                            <strong style='color: #EF4444;'>₹{outstanding:,.2f}</strong>
+                        </div>
+                        <div style='display: flex; justify-content: space-between; font-size: 0.85rem;'>
+                            <span style='color: #9CA3AF;'>Available Limit:</span>
+                            <strong style='color: #10B981;'>₹{(limit - outstanding):,.2f}</strong>
+                        </div>
+                    </div>
+                    """, unsafe_allow_html=True)
+                    
+            if user_insurances:
+                st.markdown("<div style='font-size: 0.9rem; font-weight: bold; color: #9CA3AF; margin-bottom: 8px; margin-top: 15px;'>Active Insurance Policies</div>", unsafe_allow_html=True)
+                for policy in user_insurances:
+                    name = policy['policy_name']
+                    ins_type = policy['insurance_type']
+                    premium = float(policy['premium_amount'])
+                    frequency = policy['premium_frequency']
+                    due_date = policy['next_due_date']
+                    
+                    st.markdown(f"""
+                    <div style='background-color: #171E2E; padding: 15px; border-radius: 8px; border: 1px solid rgba(255,255,255,0.05); margin-bottom: 12px;'>
+                        <div style='font-weight: bold; color: #F3F4F6; font-size: 1rem; margin-bottom: 6px;'>🛡️ {name} ({ins_type})</div>
+                        <div style='display: flex; justify-content: space-between; font-size: 0.85rem; margin-bottom: 4px;'>
+                            <span style='color: #9CA3AF;'>Premium ({frequency}):</span>
+                            <strong style='color: #F3F4F6;'>₹{premium:,.2f}</strong>
+                        </div>
+                        <div style='display: flex; justify-content: space-between; font-size: 0.85rem;'>
+                            <span style='color: #9CA3AF;'>Next Due:</span>
+                            <strong style='color: #F59E0B;'>{due_date}</strong>
+                        </div>
+                    </div>
+                    """, unsafe_allow_html=True)
+                    
+            if user_ppf:
+                st.markdown("<div style='font-size: 0.9rem; font-weight: bold; color: #9CA3AF; margin-bottom: 8px; margin-top: 15px;'>PPF Accounts</div>", unsafe_allow_html=True)
+                for ppf in user_ppf:
+                    name = ppf['account_name']
+                    balance = float(ppf['current_balance'])
+                    
+                    st.markdown(f"""
+                    <div style='background-color: #171E2E; padding: 15px; border-radius: 8px; border: 1px solid rgba(255,255,255,0.05); margin-bottom: 12px;'>
+                        <div style='font-weight: bold; color: #F3F4F6; font-size: 1rem; margin-bottom: 6px;'>💸 {name}</div>
+                        <div style='display: flex; justify-content: space-between; font-size: 0.85rem; margin-bottom: 4px;'>
+                            <span style='color: #9CA3AF;'>Current Balance:</span>
+                            <strong style='color: #10B981;'>₹{balance:,.2f}</strong>
+                        </div>
+                        <div style='display: flex; justify-content: space-between; font-size: 0.85rem;'>
+                            <span style='color: #9CA3AF;'>Interest Rate:</span>
+                            <strong style='color: #F3F4F6;'>7.10% p.a.</strong>
+                        </div>
+                    </div>
+                    """, unsafe_allow_html=True)
+                    
+            if user_fds:
+                st.markdown("<div style='font-size: 0.9rem; font-weight: bold; color: #9CA3AF; margin-bottom: 8px; margin-top: 15px;'>Fixed & Recurring Deposits</div>", unsafe_allow_html=True)
+                for fd in user_fds:
+                    name = fd['bank_name']
+                    dep_type = fd['deposit_type']
+                    balance = float(fd['current_balance'])
+                    rate = float(fd['interest_rate'])
+                    tenure = fd['tenure_months']
+                    
+                    st.markdown(f"""
+                    <div style='background-color: #171E2E; padding: 15px; border-radius: 8px; border: 1px solid rgba(255,255,255,0.05); margin-bottom: 12px;'>
+                        <div style='font-weight: bold; color: #F3F4F6; font-size: 1rem; margin-bottom: 6px;'>🏦 {name} ({dep_type})</div>
+                        <div style='display: flex; justify-content: space-between; font-size: 0.85rem; margin-bottom: 4px;'>
+                            <span style='color: #9CA3AF;'>Active Balance:</span>
+                            <strong style='color: #10B981;'>₹{balance:,.2f}</strong>
+                        </div>
+                        <div style='display: flex; justify-content: space-between; font-size: 0.85rem; margin-bottom: 4px;'>
+                            <span style='color: #9CA3AF;'>Interest Rate:</span>
+                            <strong style='color: #F3F4F6;'>{rate:.2f}% p.a.</strong>
+                        </div>
+                        <div style='display: flex; justify-content: space-between; font-size: 0.85rem;'>
+                            <span style='color: #9CA3AF;'>Tenure:</span>
+                            <strong style='color: #F3F4F6;'>{tenure} Months</strong>
+                        </div>
+                    </div>
+                    """, unsafe_allow_html=True)

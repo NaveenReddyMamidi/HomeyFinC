@@ -22,25 +22,37 @@ def render_bills():
         
         with col1:
             st.subheader("Add Upcoming Bill")
-            with st.form("bill_form", clear_on_submit=True):
-                bill_name = st.text_input("Bill Name", placeholder="e.g. Netflix subscription")
-                amount = st.number_input("Amount (₹)", min_value=0.01, step=10.0, format="%.2f")
-                due_date = st.date_input("Due Date", value=date.today() + pd.Timedelta(days=7))
-                category = st.selectbox("Category", BILL_CATEGORIES)
+            bill_name = st.text_input("Bill Name", placeholder="e.g. Netflix subscription")
+            amount = st.number_input("Amount (₹)", min_value=0.01, step=10.0, format="%.2f")
+            due_date = st.date_input("Due Date", value=date.today() + pd.Timedelta(days=7))
+            
+            # Load user bill categories dynamically from history
+            db_cats = db_manager.get_user_bill_categories(user_id)
+            default_cats = ["Rent/Utilities", "Food", "Shopping", "Entertainment", "Travel", "Healthcare", "Miscellaneous", "Home Loan/EMI", "Credit Card Bill", "Insurance"]
+            all_cats = sorted(list(set(default_cats + db_cats)))
+            
+            category_selection = st.selectbox("Category", all_cats + ["+ Add Custom Category..."])
+            
+            category = category_selection
+            if category_selection == "+ Add Custom Category...":
+                custom_category_input = st.text_input("Enter Custom Category Name", placeholder="e.g. Subscriptions")
+                category = custom_category_input.strip()
                 
-                submit_btn = st.form_submit_button("Schedule Bill", type="primary")
-                
-                if submit_btn:
-                    if len(bill_name.strip()) > 0 and amount > 0:
-                        try:
-                            db_manager.add_bill(user_id, bill_name, amount, due_date, category)
-                            st.success(f"Scheduled bill '{bill_name}' successfully!")
-                            st.toast("Bill scheduled!", icon="📅")
-                            st.rerun()
-                        except Exception as e:
-                            st.error(f"Error scheduling bill: {e}")
-                    else:
-                        st.error("Please enter a valid bill name and amount.")
+            submit_btn = st.button("Schedule Bill", type="primary", use_container_width=True)
+            
+            if submit_btn:
+                if not category:
+                    st.error("Please specify a category.")
+                elif len(bill_name.strip()) > 0 and amount > 0:
+                    try:
+                        db_manager.add_bill(user_id, bill_name, amount, due_date, category)
+                        st.success(f"Scheduled bill '{bill_name}' successfully!")
+                        st.toast("Bill scheduled!", icon="📅")
+                        st.rerun()
+                    except Exception as e:
+                        st.error(f"Error scheduling bill: {e}")
+                else:
+                    st.error("Please enter a valid bill name and amount.")
 
         with col2:
             st.subheader("Pending Bills Queue")

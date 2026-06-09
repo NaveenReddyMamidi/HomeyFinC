@@ -18,6 +18,19 @@ import page_dashboard
 import page_expenses
 import page_savings
 import page_bills
+import page_liabilities
+import page_investments
+import page_tax
+import page_budget
+import page_suggestions
+import page_income
+import page_debt_planner
+import page_fire
+import page_ocr
+import page_ai_advisor
+import page_family
+import page_statement_parser
+import page_robo_advisor
 
 # 1. Initialize PostgreSQL database on app launch
 try:
@@ -193,7 +206,7 @@ else:
         
         menu_selection = st.radio(
             "NAVIGATION MENU",
-            ["Dashboard", "Expenses Tracker", "Savings Tracker", "Bills & Notifications"],
+            ["Dashboard", "Expenses Tracker", "Budget & Net Worth", "Savings Tracker", "Investments & Deposits", "Liabilities & Insurances", "Income Tax Planner", "Bills & Notifications", "Investment Suggestions", "Income Tracker", "Debt Paydown Planner", "FIRE Retirement Advisor", "Receipt Scanner (OCR)", "AI Financial Advisor", "Family Workspace", "Bank Statement Parser", "Robo-Advisor Portfolio"],
             index=0
         )
         
@@ -218,7 +231,33 @@ else:
         page_dashboard.render_dashboard()
     elif menu_selection == "Expenses Tracker":
         page_expenses.render_expenses()
+    elif menu_selection == "Budget & Net Worth":
+        page_budget.render_budget()
     elif menu_selection == "Savings Tracker":
         page_savings.render_savings()
+    elif menu_selection == "Investments & Deposits":
+        page_investments.render_investments()
+    elif menu_selection == "Liabilities & Insurances":
+        page_liabilities.render_liabilities()
+    elif menu_selection == "Income Tax Planner":
+        page_tax.render_tax()
     elif menu_selection == "Bills & Notifications":
         page_bills.render_bills()
+    elif menu_selection == "Investment Suggestions":
+        page_suggestions.render_suggestions()
+    elif menu_selection == "Income Tracker":
+        page_income.render_income()
+    elif menu_selection == "Debt Paydown Planner":
+        page_debt_planner.render_debt_planner()
+    elif menu_selection == "FIRE Retirement Advisor":
+        page_fire.render_fire()
+    elif menu_selection == "Receipt Scanner (OCR)":
+        page_ocr.render_ocr()
+    elif menu_selection == "AI Financial Advisor":
+        page_ai_advisor.render_ai_advisor()
+    elif menu_selection == "Family Workspace":
+        page_family.render_family()
+    elif menu_selection == "Bank Statement Parser":
+        page_statement_parser.render_statement_parser()
+    elif menu_selection == "Robo-Advisor Portfolio":
+        page_robo_advisor.render_robo_advisor()

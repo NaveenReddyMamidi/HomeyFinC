@@ -11,7 +11,7 @@ def render_savings():
 
     SAVINGS_CATEGORIES = ["Savings Account", "Mutual Funds", "Stocks", "Retirement", "Crypto", "Cash"]
 
-    tab1, tab2 = st.tabs(["💵 Record Contributions", "🎯 Savings Goals & Milestones"])
+    tab1, tab2, tab3 = st.tabs(["💵 Record Contributions", "🎯 Savings Goals & Milestones", "👧 Sukanya Samriddhi Yojana (SSY)"])
 
     # --- TAB 1: RECORD CONTRIBUTIONS ---
     with tab1:
@@ -19,25 +19,37 @@ def render_savings():
         
         with col1:
             st.subheader("Add Savings Deposit")
-            with st.form("savings_form", clear_on_submit=True):
-                sav_date = st.date_input("Deposit Date", value=date.today())
-                amount = st.number_input("Amount (₹)", min_value=0.01, step=50.0, format="%.2f")
-                category = st.selectbox("Account Type", SAVINGS_CATEGORIES)
-                description = st.text_input("Description / Notes", placeholder="e.g. Monthly stock portfolio allocation")
+            sav_date = st.date_input("Deposit Date", value=date.today())
+            amount = st.number_input("Amount (₹)", min_value=0.01, step=50.0, format="%.2f")
+            
+            # Load user savings categories dynamically from history
+            db_cats = db_manager.get_user_savings_categories(user_id)
+            default_cats = ["Savings Account", "Mutual Funds", "Stocks", "Retirement", "Crypto", "Cash", "Provident Fund (PF)", "Sukanya Samriddhi Yojana (SSY)", "Public Provident Fund (PPF)", "Fixed/Recurring Deposit"]
+            all_cats = sorted(list(set(default_cats + db_cats)))
+            
+            category_selection = st.selectbox("Account Type", all_cats + ["+ Add Custom Category..."])
+            
+            category = category_selection
+            if category_selection == "+ Add Custom Category...":
+                custom_category_input = st.text_input("Enter Custom Category Name", placeholder="e.g. Gold")
+                category = custom_category_input.strip()
                 
-                submit_btn = st.form_submit_button("Record Savings", type="primary")
-                
-                if submit_btn:
-                    if amount > 0:
-                        try:
-                            db_manager.add_saving(user_id, sav_date, amount, category, description)
-                            st.success(f"Recorded savings: ₹{amount:.2f} to {category}!")
-                            st.toast("Savings recorded!", icon="💵")
-                            st.rerun()
-                        except Exception as e:
-                            st.error(f"Error saving contribution: {e}")
-                    else:
-                        st.error("Please enter an amount greater than zero.")
+            description = st.text_input("Description / Notes", placeholder="e.g. Monthly stock portfolio allocation")
+            submit_btn = st.button("Record Savings", type="primary", use_container_width=True)
+            
+            if submit_btn:
+                if not category:
+                    st.error("Please specify a savings type.")
+                elif amount > 0:
+                    try:
+                        db_manager.add_saving(user_id, sav_date, amount, category, description)
+                        st.success(f"Recorded savings: ₹{amount:.2f} to {category}!")
+                        st.toast("Savings recorded!", icon="💵")
+                        st.rerun()
+                    except Exception as e:
+                        st.error(f"Error saving contribution: {e}")
+                else:
+                    st.error("Please enter an amount greater than zero.")
                         
         with col2:
             st.subheader("Savings Deposit Logs")
@@ -202,3 +214,192 @@ def render_savings():
                     
                     if idx < len(goals) - 1:
                         st.markdown("<br>", unsafe_allow_html=True)
+
+    # --- TAB 3: SUKANYA SAMRIDDHI YOJANA (SSY) ---
+    with tab3:
+        ssy_accounts = db_manager.get_ssy_accounts(user_id)
+        
+        if not ssy_accounts:
+            # Setup new account
+            st.subheader("👧 Setup Sukanya Samriddhi Yojana (SSY) Account")
+            st.markdown("""
+            The **Sukanya Samriddhi Yojana** is a government-backed savings scheme in India for the benefit of girl children.
+            - **Eligibility**: Opened in the name of a girl child below 10 years of age.
+            - **Deposit Term**: 15 years from account opening.
+            - **Maturity**: 21 years from account opening.
+            - **Current Interest Rate**: **8.2% p.a.** (compounded annually).
+            """)
+            
+            setup_col1, setup_col2 = st.columns([1, 1])
+            with setup_col1:
+                with st.form("ssy_setup_form"):
+                    child_name = st.text_input("Girl Child's Name", placeholder="e.g. Aaradhya Reddy")
+                    child_dob = st.date_input("Child's Date of Birth", value=date.today() - pd.Timedelta(days=365*5))
+                    opening_date = st.date_input("Account Opening Date", value=date.today())
+                    initial_bal = st.number_input("Initial Balance (₹)", min_value=250.0, max_value=150000.0, value=250.0, step=500.0)
+                    
+                    submit_setup = st.form_submit_button("Register SSY Account", type="primary")
+                    
+                    if submit_setup:
+                        # Validate child age at opening date (must be <= 10 years)
+                        age_at_opening = (opening_date - child_dob).days / 365.25
+                        if age_at_opening < 0:
+                            st.error("Account opening date cannot be before the child's date of birth.")
+                        elif age_at_opening > 10.0:
+                            st.error(f"Eligibility Error: Child's age at opening was {age_at_opening:.1f} years. SSY accounts can only be opened for girl children under 10 years of age.")
+                        elif len(child_name.strip()) == 0:
+                            st.error("Please enter the child's name.")
+                        else:
+                            try:
+                                db_manager.add_ssy_account(user_id, child_name, child_dob, opening_date, initial_bal)
+                                st.success(f"SSY Account registered for {child_name}!")
+                                st.toast("SSY Account created!", icon="👧")
+                                st.rerun()
+                            except Exception as e:
+                                st.error(f"Error registering SSY account: {e}")
+            with setup_col2:
+                st.markdown("<div style='height: 40px;'></div>", unsafe_allow_html=True)
+                st.info("💡 **Note**: As per government guidelines, a family can open a maximum of two SSY accounts (one for each girl child).")
+        else:
+            # Active accounts dashboard
+            for ssy_idx, account in enumerate(ssy_accounts):
+                ssy_id = account['id']
+                child_name = account['child_name']
+                child_dob = account['child_dob']
+                opening_date = account['opening_date']
+                current_balance = float(account['current_balance'])
+                
+                if isinstance(child_dob, str):
+                    child_dob = datetime.strptime(child_dob, "%Y-%m-%d").date()
+                if isinstance(opening_date, str):
+                    opening_date = datetime.strptime(opening_date, "%Y-%m-%d").date()
+                    
+                today_dt = date.today()
+                
+                # Calculations
+                child_age = (today_dt - child_dob).days / 365.25
+                years_since_opening = (today_dt - opening_date).days / 365.25
+                deposit_years_left = max(0.0, 15.0 - years_since_opening)
+                maturity_years_left = max(0.0, 21.0 - years_since_opening)
+                
+                st.markdown(f"""
+                <div style='background-color: #171E2E; padding: 18px; border-radius: 10px; border: 1px solid rgba(99, 102, 241, 0.15); margin-bottom: 20px;'>
+                    <h3 style='color: #F3F4F6; margin-top: 0px;'>👧 SSY Account: {child_name}</h3>
+                    <p style='color: #9CA3AF; font-size: 0.9rem; margin-top: -5px;'>Opened on {opening_date} | Child DOB: {child_dob}</p>
+                </div>
+                """, unsafe_allow_html=True)
+                
+                # Cards row
+                card_col1, card_col2, card_col3, card_col4 = st.columns(4)
+                card_col1.metric("Current SSY Balance", f"₹{current_balance:,.2f}")
+                card_col2.metric("Child's Current Age", f"{child_age:.1f} Years")
+                card_col3.metric("Deposit Years Left", f"{deposit_years_left:.1f} Years", help="Deposits are permitted for 15 years from account opening.")
+                card_col4.metric("Maturity Years Left", f"{maturity_years_left:.1f} Years", help="SSY accounts mature after 21 years from account opening.")
+                
+                st.markdown("<br>", unsafe_allow_html=True)
+                
+                # Operations row
+                op_col1, op_col2 = st.columns([1, 2])
+                
+                with op_col1:
+                    st.markdown("#### Record SSY Deposit")
+                    with st.form(f"ssy_deposit_form_{ssy_id}"):
+                        deposit_amt = st.number_input("Deposit Amount (₹)", min_value=250.0, max_value=150000.0, value=1000.0, step=500.0)
+                        dep_date = st.date_input("Deposit Date", value=date.today())
+                        submit_dep = st.form_submit_button("Record Deposit", type="primary")
+                        
+                        if submit_dep:
+                            try:
+                                db_manager.record_ssy_deposit(user_id, ssy_id, deposit_amt, dep_date)
+                                st.success(f"Recorded ₹{deposit_amt:,.2f} deposit for {child_name}!")
+                                st.toast("SSY Deposit recorded!", icon="👧")
+                                st.rerun()
+                            except Exception as e:
+                                st.error(str(e))
+                                
+                    st.markdown("<div style='height: 20px;'></div>", unsafe_allow_html=True)
+                    if st.button("Delete SSY Account Record", key=f"del_ssy_{ssy_id}", type="secondary", use_container_width=True):
+                        db_manager.delete_ssy_account(user_id, ssy_id)
+                        st.toast("SSY Account deleted!", icon="🗑️")
+                        st.rerun()
+                        
+                with op_col2:
+                    st.markdown("#### 📈 21-Year Compound Projection Simulator")
+                    st.caption("Simulates the growth of this SSY account at the government rate of **8.2% p.a.** compounded annually.")
+                    
+                    sim_annual_deposit = st.number_input(
+                        "Simulated Annual Deposit (₹)", 
+                        min_value=250.0, 
+                        max_value=150000.0, 
+                        value=50000.0, 
+                        step=5000.0,
+                        key=f"sim_dep_input_{ssy_id}"
+                    )
+                    
+                    # Compute compounding projections
+                    import plotly.express as px
+                    
+                    r = 0.082  # 8.2% interest
+                    bal = current_balance
+                    records = []
+                    
+                    # Get elapsed years (integer part)
+                    elapsed_years = int(years_since_opening)
+                    
+                    for yr in range(1, 22):
+                        # Year description from opening
+                        yr_date = opening_date.year + yr
+                        
+                        # Deposits are made only for first 15 years
+                        dep = sim_annual_deposit if yr <= 15 else 0.0
+                        
+                        # Compounding math: (balance + deposit) * (1 + interest)
+                        interest_earned = (bal + dep) * r
+                        bal = (bal + dep) * (1 + r)
+                        
+                        status = "Deposit & Compounding" if yr <= 15 else "Compounding Only"
+                        
+                        records.append({
+                            "Year": yr,
+                            "Calendar Year": yr_date,
+                            "Deposit (₹)": dep,
+                            "Interest Earned (₹)": interest_earned,
+                            "Projected Balance (₹)": bal,
+                            "Status": status
+                        })
+                        
+                    df_proj = pd.DataFrame(records)
+                    
+                    # Plot
+                    fig_ssy = px.area(
+                        df_proj, 
+                        x="Year", 
+                        y="Projected Balance (₹)",
+                        title=f"Maturity Value Projection: ₹{bal:,.2f}",
+                        hover_data=["Calendar Year", "Deposit (₹)", "Interest Earned (₹)"],
+                        color_discrete_sequence=["#6366F1"]
+                    )
+                    
+                    # Apply custom plotly dark-theme styling
+                    fig_ssy.update_layout(
+                        paper_bgcolor='rgba(0,0,0,0)',
+                        plot_bgcolor='rgba(0,0,0,0)',
+                        font=dict(color='#F3F4F6'),
+                        height=250,
+                        margin=dict(l=10, r=10, t=35, b=10)
+                    )
+                    st.plotly_chart(fig_ssy, use_container_width=True)
+                    
+                    with st.expander("👁️ View Year-by-Year Growth Table"):
+                        st.dataframe(
+                            df_proj.style.format({
+                                "Deposit (₹)": "₹{:,.2f}",
+                                "Interest Earned (₹)": "₹{:,.2f}",
+                                "Projected Balance (₹)": "₹{:,.2f}"
+                            }),
+                            use_container_width=True,
+                            hide_index=True
+                        )
+                
+                if ssy_idx < len(ssy_accounts) - 1:
+                    st.markdown("<br><hr style='border-color: rgba(255,255,255,0.08);'><br>", unsafe_allow_html=True)

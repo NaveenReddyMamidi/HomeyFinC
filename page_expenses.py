@@ -20,25 +20,37 @@ def render_expenses():
     # 1. Add Expense Form
     with col1:
         st.subheader("Add New Expense")
-        with st.form("expense_form", clear_on_submit=True):
-            exp_date = st.date_input("Date", value=date.today())
-            amount = st.number_input("Amount (₹)", min_value=0.01, step=5.0, format="%.2f")
-            category = st.selectbox("Category", EXPENSE_CATEGORIES)
-            description = st.text_input("Description / Notes", placeholder="e.g. Grocery store run")
+        exp_date = st.date_input("Date", value=date.today())
+        amount = st.number_input("Amount (₹)", min_value=0.01, step=5.0, format="%.2f")
+        
+        # Load user-specific categories dynamically from history
+        db_cats = db_manager.get_user_expense_categories(user_id)
+        default_cats = ["Food", "Rent/Utilities", "Shopping", "Entertainment", "Travel", "Healthcare", "Miscellaneous", "Home Loan/EMI", "Credit Card Bill", "Insurance"]
+        all_cats = sorted(list(set(default_cats + db_cats)))
+        
+        category_selection = st.selectbox("Category", all_cats + ["+ Add Custom Category..."])
+        
+        category = category_selection
+        if category_selection == "+ Add Custom Category...":
+            custom_category_input = st.text_input("Enter Custom Category Name", placeholder="e.g. Education")
+            category = custom_category_input.strip()
             
-            submit_btn = st.form_submit_button("Record Expense", type="primary")
-            
-            if submit_btn:
-                if amount > 0:
-                    try:
-                        db_manager.add_expense(user_id, exp_date, amount, category, description)
-                        st.success(f"Recorded expense: ₹{amount:.2f} for {category}!")
-                        st.toast("Expense added successfully!", icon="💸")
-                        st.rerun()
-                    except Exception as e:
-                        st.error(f"Error saving expense: {e}")
-                else:
-                    st.error("Please enter an amount greater than zero.")
+        description = st.text_input("Description / Notes", placeholder="e.g. Grocery store run")
+        submit_btn = st.button("Record Expense", type="primary", use_container_width=True)
+        
+        if submit_btn:
+            if not category:
+                st.error("Please specify a category name.")
+            elif amount > 0:
+                try:
+                    db_manager.add_expense(user_id, exp_date, amount, category, description)
+                    st.success(f"Recorded expense: ₹{amount:.2f} for {category}!")
+                    st.toast("Expense added successfully!", icon="💸")
+                    st.rerun()
+                except Exception as e:
+                    st.error(f"Error saving expense: {e}")
+            else:
+                st.error("Please enter an amount greater than zero.")
 
         # 2. Bulk Upload CSV
         st.markdown("<br>", unsafe_allow_html=True)

@@ -8,7 +8,7 @@ def populate_user_sample_data(user_id):
     
     # Categories
     expense_categories = ["Rent/Utilities", "Food", "Shopping", "Entertainment", "Travel", "Healthcare", "Miscellaneous"]
-    savings_categories = ["Savings Account", "Mutual Funds", "Stocks", "Retirement", "Crypto"]
+    savings_categories = ["Savings Account", "Mutual Funds", "Stocks", "Retirement", "Crypto", "Provident Fund (PF)"]
 
     # 1. Populate Savings Goals
     db_manager.add_savings_goal(user_id, "Emergency Fund", 150000.00, today + timedelta(days=365), 50000.00)
@@ -30,7 +30,7 @@ def populate_user_sample_data(user_id):
             db_manager.add_expense(user_id, current_date, 2200.00, "Rent/Utilities", "Electricity & Water Bill")
             db_manager.add_expense(user_id, current_date, 999.00, "Rent/Utilities", "High-speed Internet")
 
-        # Weekly Savings Deposit on Sundays
+        # Weekly Savings Deposit on Sundays (including PF and Stocks)
         if current_date.weekday() == 6:  # Sunday
             save_amt = random.choice([1500.00, 2000.00, 2500.00, 3000.00])
             save_cat = random.choice(savings_categories)
@@ -82,13 +82,159 @@ def populate_user_sample_data(user_id):
     db_manager.add_bill(user_id, "Gym Membership", 500.00, today - timedelta(days=10), "Healthcare", "Paid")
     db_manager.add_bill(user_id, "Gas Bill", 350.00, today - timedelta(days=15), "Rent/Utilities", "Paid")
 
+    # 4. Populate Loans and Credit Cards
+    db_manager.add_loan(
+        user_id, 
+        "HDFC Home Loan", 
+        5000000.00,  # Principal Amount
+        8.45,        # Interest Rate %
+        38400.00,    # EMI Amount
+        4250000.00,  # Outstanding Loan Left
+        18.5,        # Years Left
+        today - timedelta(days=500)
+    )
+    
+    db_manager.add_credit_card(
+        user_id,
+        "HDFC Regalia CC",
+        300000.00,   # Limit
+        25600.00,    # Outstanding Balance
+        today + timedelta(days=12)
+    )
+    db_manager.add_credit_card(
+        user_id,
+        "SBI SimplyClick CC",
+        150000.00,
+        12450.00,
+        today + timedelta(days=18)
+    )
+
+    # 5. Populate Insurance Policies
+    db_manager.add_insurance(
+        user_id,
+        "LIC Tech Term Life Plan",
+        "Life",
+        "POL-887163-LT",
+        10000000.00, # Sum Assured (1 Crore)
+        12500.00,    # Annual Premium
+        "Annually",
+        today + timedelta(days=45)
+    )
+    db_manager.add_insurance(
+        user_id,
+        "Niva Bupa Health ReAssure",
+        "Health",
+        "POL-441092-HE",
+        1000000.00,  # 10 Lakhs Coverage
+        1850.00,     # Monthly Premium
+        "Monthly",
+        today + timedelta(days=5)
+    )
+    db_manager.add_insurance(
+        user_id,
+        "ICICI Lombard Car Policy",
+        "Vehicle",
+        "POL-550187-VE",
+        650000.00,   # Insured Declared Value
+        7200.00,     # Annual Premium
+        "Annually",
+        today - timedelta(days=10) # Due in past (warning state)
+    )
+
+    # 6. Populate Sukanya Samriddhi Yojana (SSY) Accounts
+    db_manager.add_ssy_account(
+        user_id,
+        "Aaradhya Reddy",
+        today - timedelta(days=365*8), # DOB (8 years old)
+        today - timedelta(days=365*4), # Opening Date (4 years ago)
+        125000.00                      # Current Balance
+    )
+
+    # 7. Populate PPF Accounts
+    db_manager.add_ppf_account(
+        user_id,
+        "SBI PPF Account",
+        today - timedelta(days=365*3), # Opened 3 years ago
+        150000.00                      # Current Balance
+    )
+
+    # 8. Populate Fixed & Recurring Deposits
+    db_manager.add_fixed_deposit(
+        user_id,
+        "HDFC Bank FD",
+        "FD",
+        200000.00,                      # Principal
+        7.10,                           # Interest Rate %
+        24,                             # Tenure in months (2 years)
+        today - timedelta(days=180)     # Opened 6 months ago
+    )
+    db_manager.add_fixed_deposit(
+        user_id,
+        "ICICI Bank RD",
+        "RD",
+        5000.00,                        # Monthly deposit
+        6.75,                           # Interest Rate %
+        12,                             # Tenure in months (1 year)
+        today - timedelta(days=90),     # Opened 3 months ago
+        15000.00                        # Current Balance (3 deposits)
+    )
+
+    # 9. Populate Monthly Spending Budgets
+    db_manager.set_monthly_budget(user_id, "Food", 15000.00)
+    db_manager.set_monthly_budget(user_id, "Rent/Utilities", 25000.00)
+    db_manager.set_monthly_budget(user_id, "Shopping", 8000.00)
+    db_manager.set_monthly_budget(user_id, "Entertainment", 6000.00)
+    db_manager.set_monthly_budget(user_id, "Travel", 5000.00)
+    db_manager.set_monthly_budget(user_id, "Miscellaneous", 3000.00)
+
+    # 10. Populate Home Assets
+    db_manager.add_home_asset(
+        user_id,
+        "Hyundai Creta 1.5",
+        "Vehicle",
+        today - timedelta(days=365*2), # purchased 2 years ago
+        1400000.00,                     # purchase price (14 Lakhs)
+        10.00,                          # 10% annual depreciation
+        False,
+        None
+    )
+    db_manager.add_home_asset(
+        user_id,
+        "24k Gold Jewelry (50g)",
+        "Gold/Jewelry",
+        today - timedelta(days=365*5), # purchased 5 years ago
+        225000.00,                      # purchase price
+        5.50,                           # 5.5% annual appreciation
+        True,
+        None
+    )
+    db_manager.add_home_asset(
+        user_id,
+        "LG OLED 55 Smart TV",
+        "Electronics",
+        today - timedelta(days=180),   # purchased 6 months ago
+        120000.00,                      # 1.2 Lakhs
+        15.00,                          # 15% annual depreciation
+        False,
+        None
+    )
+    db_manager.add_home_asset(
+        user_id,
+        "3BHK Apartment in Gachibowli",
+        "Real Estate",
+        today - timedelta(days=365*3), # purchased 3 years ago
+        8500000.00,                     # purchase price (85 Lakhs)
+        6.00,                           # 6% annual appreciation
+        True,
+        None
+    )
+
+
 
 def populate_sample_data():
     """Populates the database with default users and seeds naveen's account with 90 days of history."""
     # 1. Drop existing tables if they exist to force clean schema recreation
     try:
-        # We might need to handle connection if database doesn't exist yet, but db_manager.init_db handles DB creation.
-        # So we try connecting to drop.
         with db_manager.get_connection() as conn:
             conn.autocommit = True
             with conn.cursor() as cur:
@@ -98,6 +244,14 @@ def populate_sample_data():
                     DROP TABLE IF EXISTS savings_goals CASCADE;
                     DROP TABLE IF EXISTS savings CASCADE;
                     DROP TABLE IF EXISTS expenses CASCADE;
+                    DROP TABLE IF EXISTS loans CASCADE;
+                    DROP TABLE IF EXISTS credit_cards CASCADE;
+                    DROP TABLE IF EXISTS insurances CASCADE;
+                    DROP TABLE IF EXISTS ssy_accounts CASCADE;
+                    DROP TABLE IF EXISTS ppf_accounts CASCADE;
+                    DROP TABLE IF EXISTS fixed_deposits CASCADE;
+                    DROP TABLE IF EXISTS monthly_budgets CASCADE;
+                    DROP TABLE IF EXISTS home_assets CASCADE;
                     DROP TABLE IF EXISTS user_settings CASCADE;
                     DROP TABLE IF EXISTS users CASCADE;
                 """)
@@ -120,9 +274,10 @@ def populate_sample_data():
     # Seed naveen's account
     populate_user_sample_data(user_naveen_id)
 
-    # 5. Populate some demo savings goals for the demo account so it isn't completely empty
+    # 5. Populate some demo savings goals for the demo account
     today = date.today()
     db_manager.add_savings_goal(user_demo_id, "Emergency Fund", 50000.00, today + timedelta(days=365), 500.00)
+    db_manager.add_credit_card(user_demo_id, "SBI SimplyClick CC", 100000.00, 0.00, today + timedelta(days=20))
 
     print("Sample data populated successfully!")
 
